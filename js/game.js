@@ -104,11 +104,16 @@ function boot() {
     if (!story.currentChoices.length) p('— 劇終 —');
   }
   function start() {
-    Core.reset(); out.innerHTML = '';
-    story = new inkjs.Story(window.STORY_JSON);
-    story.onError = m => p('[Ink 錯誤] ' + m);
-    bind(); step();
+    Core.reset(); out.innerHTML = ''; st.textContent = Core.status();
+    if (typeof inkjs === 'undefined') return p('[缺少檔案] 找不到 lib/ink.js(或它不是瀏覽器可用的版本)。請把 inkjs 的 dist/ink.js 複製到 lib/ink.js。');
+    if (!window.STORY_JSON) return p('[缺少檔案] 找不到 story/main.json.js。請先用 Inky 匯出 story/main.json,再執行 node build.js。');
+    try {
+      story = new inkjs.Story(window.STORY_JSON);
+      story.onError = m => p('[Ink 錯誤] ' + m);
+      bind(); step();
+    } catch (e) { p('[啟動失敗] ' + e.message); }
   }
+  window.addEventListener('error', e => p('[程式錯誤] ' + e.message));
   $('new').onclick = start;
   start();
 }
