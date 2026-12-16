@@ -1,62 +1,78 @@
-// 數值核心:水滴(全國人數)與民調(台北,以 0.1% 為單位的整數)全部由 JavaScript 隨機產生與驗證。
-// Ink 只負責劇情,透過 External Functions 呼叫這裡。
+// 數值核心:水滴(全國人數,個位數亂數)與民調(台北,以 0.01% 為單位的整數)全部由 JavaScript 產生與驗證。
+// 兩位候選人的民調相加永遠是 100%:蔣不聽 = 100% − 黑熊。Ink 只負責劇情,透過 External Functions 呼叫這裡。
 const ri = (a, b) => Math.floor(Math.random() * (b - a + 1)) + a;
-const f1 = v => (v / 10).toFixed(1);
-const SAVE_VERSION = 1, KEY = 'itchflow_save_';
-const CFG = { cap: 457, good: 13200, mid: 9000 };           // cap=45.7%
-const ACTIONS = {                                              // d=水滴增加量, p=黑熊民調增加量(0.1%)
-  tour:   { d: [1800, 2600], p: [1, 5] },
-  sweep:  { d: [300, 700],   p: [12, 22] },
-  debate: { d: [800, 2200],  p: [6, 18] },
-  market: { d: [500, 1100],  p: [5, 12] },
-  live:   { d: [2400, 3600], p: [0, 4] },
-  rural:  { d: [1500, 2300], p: [0, 3] },
-  policy: { d: [300, 800],   p: [10, 20] },
-  meetup: { d: [1400, 2200], p: [3, 8] }
+const f2 = v => (v / 100).toFixed(2);
+const fd = v => v.toLocaleString('en-US');
+const sg = (n, f) => (n >= 0 ? '+' : '−') + f(Math.abs(n));
+const CFG = { minGap: 500, good: 25300, mid: 18700 };          // minGap=最終差距至少 5%;good/mid 為水滴門檻
+const ACTIONS = {                                                // d=水滴增加量, p=黑熊民調增加量(0.01%)
+  tour:     { d: [1800, 2600], p: [5, 25] },
+  sweep:    { d: [300, 700],   p: [60, 110] },
+  debate:   { d: [800, 2200],  p: [30, 90] },
+  market:   { d: [500, 1100],  p: [25, 60] },
+  live:     { d: [2400, 3600], p: [0, 20] },
+  rural:    { d: [1500, 2300], p: [0, 15] },
+  policy:   { d: [300, 800],   p: [50, 100] },
+  meetup:   { d: [1400, 2200], p: [15, 40] },
+  bluebird: { d: [2000, 3000], p: [15, 45] },                    // 青鳥出巢
+  droplet:  { d: [2600, 3600], p: [0, 25] }                      // 水滴洗版
 };
-const EVENTS = {                                               // 最後一週事件:無論怎麼選,兩個數值都會減少
-  joke:    { d: [300, 700],   p: [8, 16] },
-  explain: { d: [600, 1100],  p: [5, 10] },
-  rally:   { d: [900, 1500],  p: [2, 6] }
+const RANDOM_EVENTS = {                                          // 每週選完行動後隨機抽一件,5 週不重複;p 可為負
+  debate:     { d: [1200, 2200], p: [20, 60] },                  // 電視辯論登場
+  poll_tight: { d: [900, 1700],  p: [15, 45] },                  // 民調拉近
+  viral:      { d: [1800, 3000], p: [5, 30] },                   // 留言海嘯
+  old_essay:  { d: [700, 1500],  p: [-20, -5] },                 // 舊文重現
+  star_rally: { d: [1000, 2000], p: [25, 55] },                  // 名人站台
+  leak:       { d: [600, 1300],  p: [10, 35] },                  // 題目外洩風波
+  city_quiz:  { d: [400, 1000],  p: [30, 70] },                  // 市政大考
+  rain_care:  { d: [800, 1600],  p: [20, 50] }                   // 雨中關心
+};
+const FINAL_EVENTS = {                                           // 鎖螺絲事件:固定在最後,無論怎麼選兩個數值都減少
+  joke:    { d: [300, 700],   p: [40, 80] },
+  explain: { d: [600, 1100],  p: [25, 50] },
+  rally:   { d: [900, 1500],  p: [10, 30] }
 };
 
 const Core = {
   s: null,
-  reset() { this.s = { drops: 3000, poll: 380, rival: 350, wasAhead: false }; },
+  rival() { return 10000 - this.s.poll; },
+  reset() { this.s = { drops: ri(2500, 3500), poll: ri(5050, 5250), wasAhead: false, pool: [] }; },
+  report(d, p) { return '水滴 ' + sg(d, fd) + ' ｜ 黑熊 ' + sg(p, f2) + '%'; },
   act(id) {
     const a = ACTIONS[id]; if (!a) throw new Error('未知行動: ' + id);
     const d = ri(...a.d), p = ri(...a.p), s = this.s;
-    s.drops += d; s.poll += p;
-    s.rival += ri(1, 6);                                       // 蔣不聽緩慢上升,但前幾週不會超過黑熊
-    if (s.rival >= s.poll) s.rival = s.poll - ri(3, 12);
-    return '水滴 +' + d.toLocaleString('en-US') + ' ｜ 黑熊 +' + f1(p) + '%';
+    s.drops += d; s.poll = Math.min(10000, s.poll + p);
+    return this.report(d, p);
+  },
+  pickEvent() {
+    const s = this.s;
+    if (!s.pool.length) s.pool = Object.keys(RANDOM_EVENTS).sort(() => Math.random() - .5);
+    return s.pool.pop();
+  },
+  applyEvent(id) {
+    const e = RANDOM_EVENTS[id]; if (!e) throw new Error('未知事件: ' + id);
+    const d = ri(...e.d), p = ri(...e.p), s = this.s;
+    s.drops += d; s.poll = Math.max(0, Math.min(10000, s.poll + p));
+    return this.report(d, p);
   },
   event(id) {
-    const e = EVENTS[id]; if (!e) throw new Error('未知事件: ' + id);
+    const e = FINAL_EVENTS[id]; if (!e) throw new Error('未知事件: ' + id);
     const d = ri(...e.d), p = ri(...e.p), s = this.s;
     s.drops = Math.max(0, s.drops - d); s.poll = Math.max(0, s.poll - p);
-    return '水滴 −' + d.toLocaleString('en-US') + ' ｜ 黑熊 −' + f1(p) + '%';
+    return this.report(-d, -p);
   },
-  finalize() {                                                 // 結局前才校正;回傳 2=好 1=普通 0=壞
-    const s = this.s; s.wasAhead = s.poll > s.rival;
-    s.poll = Math.min(s.poll, CFG.cap);
-    s.rival = Math.min(s.rival, 1000 - s.poll - 10);
-    s.rival = Math.max(s.rival, s.poll + 8);
+  finalize() {                                                   // 結局前才校正;回傳 2=好 1=普通 0=壞
+    const s = this.s, maxPoll = Math.floor((10000 - CFG.minGap) / 2);   // 黑熊 ≤ 47.50% → 蔣不聽 ≥ 52.50%
+    s.wasAhead = s.poll > 10000 - s.poll;
+    s.poll = Math.min(s.poll, maxPoll - ri(0, 300));
     return s.drops >= CFG.good ? 2 : s.drops >= CFG.mid ? 1 : 0;
   },
   status() {
     const s = this.s;
-    return '【水滴 ' + s.drops.toLocaleString('en-US') + ' 滴 ｜ 黑熊 ' + f1(s.poll) + '% ｜ 蔣不聽 ' + f1(s.rival) + '%】';
-  },
-  save(slot, ink) { localStorage.setItem(KEY + slot, JSON.stringify({ v: SAVE_VERSION, core: this.s, ink })); },
-  load(slot) {
-    const raw = localStorage.getItem(KEY + slot); if (!raw) return null;
-    const d = JSON.parse(raw);
-    if (d.v !== SAVE_VERSION) throw new Error('存檔版本不符: ' + d.v);
-    this.s = d.core; return d.ink;
+    return '【水滴 ' + fd(s.drops) + ' 滴 ｜ 黑熊 ' + f2(s.poll) + '% ｜ 蔣不聽 ' + f2(this.rival()) + '%】';
   }
 };
-if (typeof module !== 'undefined') module.exports = { Core, CFG, ACTIONS, EVENTS };
+if (typeof module !== 'undefined') module.exports = { Core, CFG, ACTIONS, RANDOM_EVENTS, FINAL_EVENTS };
 
 function boot() {
   const $ = id => document.getElementById(id);
@@ -66,6 +82,8 @@ function boot() {
   function bind() {
     const B = (n, f) => story.BindExternalFunction(n, f);
     B('act', id => Core.act(id));
+    B('pick_event', () => Core.pickEvent());
+    B('apply_event', id => Core.applyEvent(id));
     B('event_choice', id => Core.event(id));
     B('status', () => Core.status());
     B('finalize', () => Core.finalize());
@@ -91,13 +109,6 @@ function boot() {
     story.onError = m => p('[Ink 錯誤] ' + m);
     bind(); step();
   }
-  $('save').onclick = () => { Core.save($('slot').value, story.state.toJson()); p('【已存檔】'); };
-  $('load').onclick = () => {
-    try {
-      const ink = Core.load($('slot').value); if (!ink) return p('【此欄位沒有存檔】');
-      story.state.LoadJson(ink); p('【已讀檔】'); draw();
-    } catch (e) { p('[讀檔失敗] ' + e.message); }
-  };
   $('new').onclick = start;
   start();
 }
